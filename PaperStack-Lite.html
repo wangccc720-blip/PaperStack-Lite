@@ -1,0 +1,104 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:"><title>轻合 PDF · LITE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f3ed;color:#203f3c;font:15px/1.6 system-ui,sans-serif}main{width:min(920px,92%);margin:4vh auto}header,.flex,article{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #ced7cc;padding:12px 0}b{letter-spacing:2px}small,p,footer{color:#526962}h1{font-size:clamp(26px,5vw,44px);margin:30px 0 0;letter-spacing:-1px}p{margin:6px 0 20px}section{border:2px dashed #82ab97;background:#e5f1e7;text-align:center;padding:30px 8px;border-radius:18px}button,select,input,a{font:inherit;border:1px solid #cdd9d0;border-radius:9px;padding:8px 12px;background:white;color:inherit;max-width:100%}button,a{cursor:pointer;font-weight:600;text-decoration:none}button:disabled{opacity:.42;cursor:default}button:enabled:hover,a:hover{box-shadow:0 0 0 2px #96bbad}.primary{color:white;background:#096252;border-color:transparent;padding:11px 22px}article{background:white;border-radius:12px;margin:8px 0;padding:10px 14px}article img{object-fit:contain;width:62px;height:74px;background:#f6f7f5}article span{flex:1;min-width:90px;overflow-wrap:anywhere}article button{padding:6px 10px}fieldset{border:0;margin:0;padding:0;min-width:0}nav{margin:20px 0 10px}.grow{flex:1}aside{padding:18px;background:#fff;border-radius:14px;margin:18px 0}label{font-size:14px}select{display:block;margin-top:4px}#status{margin:12px 0;font-weight:600;overflow-wrap:anywhere}footer{margin-top:22px;font-size:13px}footer a{padding:2px;color:#096252;background:none;border:0;text-decoration:underline}#download{background:#f9cd74;display:inline-block}#download[hidden]{display:none}@media(max-width:520px){article .flex{width:100%;justify-content:flex-end}input{width:100%}}
+</style>
+<main><header><b>轻合 PDF　/　LITE</b><small>●　本机处理 · 无需联网</small></header>
+<h1>把一叠照片，合成一份 PDF</h1><p>每张图片一页，按下方顺序排列。图片等比缩放，不裁边。</p>
+<fieldset id="work"><section id="zone"><input id="files" type="file" accept="image/png,image/jpeg" multiple hidden><button class="primary" id="pick">＋ 选择图片</button><br><small>也可拖入多张 JPG 或 PNG · 最多 60 页</small></section>
+<nav class="flex"><strong id="count" class="grow">共 0 页</strong><button id="clear" disabled>清空列表</button></nav>
+<div id="list"></div>
+<small>A4 纵向 · 最小边距 10 mm · 图片长边上限 2000 px</small>
+<aside class="flex"><input aria-label="文件名" id="name" value="我的材料" maxlength="70"><span class="grow">.pdf</span><button id="make" class="primary" disabled>生成 PDF</button></aside></fieldset>
+<div id="status" role="status">添加图片后，可以调整页序。</div><a hidden id="download">下载 PDF</a>
+<footer>照片仅在本机处理，关闭页面即清空列表。透明区域转白，图片会重新编码为 JPEG。导出后请检查小字清晰度。 <a href="https://ifdian.net/a/photokb77bea" rel="noopener noreferrer" target="_blank">了解完整版 · 爱发电 ↗</a></footer></main>
+<script>
+const $=id=>document.getElementById(id)
+let pages=[],busy=false
+function reset(msg=''){
+ const a=$('download')
+ if(a.href)URL.revokeObjectURL(a.href)
+ a.removeAttribute('href');a.hidden=true;$('status').textContent=msg
+}
+function lock(on){busy=on;$('work').disabled=on}
+function draw(){
+ $('list').replaceChildren();$('count').textContent='共 '+pages.length+' 页'
+ $('make').disabled=$('clear').disabled=!pages.length
+ pages.forEach((p,k)=>{
+  const row=document.createElement('article'),name=document.createElement('span'),img=document.createElement('img'),bar=document.createElement('div')
+  img.src=p.thumb;img.alt='第 '+(k+1)+' 页';img.style.transform='rotate('+p.turn*90+'deg)'
+  name.textContent=(k+1)+'　'+p.file.name;bar.className='flex'
+  function button(s,fn,off=false){const b=document.createElement('button');b.textContent=s;b.disabled=off;b.onclick=()=>{fn();reset();draw()};bar.append(b)}
+  button('上移',()=>{[pages[k-1],pages[k]]=[p,pages[k-1]]},k===0)
+  button('下移',()=>{[pages[k+1],pages[k]]=[p,pages[k+1]]},k===pages.length-1)
+  
+  button('移除',()=>pages.splice(k,1));row.append(img,name,bar);$('list').append(row)
+ })
+}
+async function raster(p,edge){
+ const im=await createImageBitmap(p.file)
+ try{
+  const c=document.createElement('canvas'),s=Math.min(1,edge/Math.max(im.width,im.height))
+  const w=Math.max(1,Math.round(im.width*s)),h=Math.max(1,Math.round(im.height*s))
+  c.width=p.turn%2?h:w;c.height=p.turn%2?w:h
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height)
+  g.translate(c.width/2,c.height/2);g.rotate(p.turn*Math.PI/2);g.imageSmoothingQuality='high';g.drawImage(im,-w/2,-h/2,w,h)
+  return c
+ }finally{im.close()}
+}
+async function add(files){
+ if(busy||!files.length)return
+ lock(true);reset('正在生成缩略图…');let skipped=0
+ try{for(const file of files){
+  if(pages.length>=60||!['image/jpeg','image/png'].includes(file.type)){skipped++;continue}
+  try{const p={file,turn:0};p.thumb=(await raster(p,180)).toDataURL('image/jpeg',.78);pages.push(p)}catch{skipped++}
+ }}finally{lock(false);draw();$('status').textContent=skipped?'跳过 '+skipped+' 个文件，请检查格式、文件完整性和页数限制。':'请核对页序，再生成 PDF。'}
+}
+$('pick').onclick=()=>$('files').click()
+$('files').onchange=e=>{add([...e.target.files]);e.target.value=''}
+window.ondragover=e=>e.preventDefault()
+window.ondrop=e=>{e.preventDefault();add([...e.dataTransfer.files])}
+$('clear').onclick=()=>{pages=[];reset();draw()}
+$('work').onchange=e=>{if(e.target!==$('files'))reset()}
+$('name').oninput=()=>reset()
+function pdfWriter(n,margin,auto){
+ const chunks=[],offsets=[0],enc=new TextEncoder();let pos=0
+ function put(v){if(typeof v==='string')v=enc.encode(v);chunks.push(v);pos+=v.length}
+ function obj(id,s){offsets[id]=pos;put(id+' 0 obj\n'+s+'\n')}
+ put('%PDF-1.4\n%âãÏÓ\n');obj(1,'<< /Type /Catalog /Pages 2 0 R >>\nendobj')
+ obj(2,'<< /Type /Pages /Count '+n+' /Kids ['+Array.from({length:n},(_,i)=>(3+3*i)+' 0 R').join(' ')+'] >>\nendobj')
+ return {
+  page(i,w,h,data){
+   const id=3+i*3,[W,H]=auto&&w>h?[841.89,595.28]:[595.28,841.89]
+   const m=margin*72/25.4,s=Math.min((W-2*m)/w,(H-2*m)/h)
+   const cmd='q\n'+[w*s,0,0,h*s,(W-w*s)/2,(H-h*s)/2].map(x=>x.toFixed(4)).join(' ')+' cm\n/Img Do\nQ\n'
+   obj(id,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+W+' '+H+'] /Resources << /XObject << /Img '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R >>\nendobj')
+   obj(id+1,'<< /Type /XObject /Subtype /Image /Width '+w+' /Height '+h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+data.length+' >>\nstream')
+   put(data);put('\nendstream\nendobj\n')
+   obj(id+2,'<< /Length '+cmd.length+' >>\nstream\n'+cmd+'endstream\nendobj')
+  },
+  finish(){
+   const at=pos;put('xref\n0 '+offsets.length+'\n0000000000 65535 f \n')
+   for(const x of offsets.slice(1))put(String(x).padStart(10,'0')+' 00000 n \n')
+   put('trailer\n<< /Root 1 0 R /Size '+offsets.length+' >>\nstartxref\n'+at+'\n%%EOF\n')
+   return new Blob(chunks,{type:'application/pdf'})
+  }
+ }
+}
+$('make').onclick=async()=>{
+ if(!pages.length||busy)return
+ lock(true);reset();let i=0
+ try{
+  const edge=2000,quality=.86,margin=10,auto=false
+  const pdf=pdfWriter(pages.length,margin,auto)
+  for(;i<pages.length;i++){
+   $('status').textContent='正在处理第 '+(i+1)+' / '+pages.length+' 页'
+   const c=await raster(pages[i],edge),b=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',quality))
+   if(!b||b.type!=='image/jpeg')throw Error()
+   pdf.page(i,c.width,c.height,new Uint8Array(await b.arrayBuffer()));c.width=c.height=1
+  }
+  const b=pdf.finish(),a=$('download')
+  a.href=URL.createObjectURL(b);a.download=($('name').value.trim().replace(/[\\/:*?"<>|]/g,'_').replace(/\.pdf$/i,'')||'轻合')+'.pdf';a.hidden=false
+  $('status').textContent='已生成 '+pages.length+' 页 · '+(b.size/1024).toFixed(1)+' KB'
+ }catch{reset('无法完成导出，请检查第 '+Math.min(i+1,pages.length)+' 张图片，或减少页数再试。')}finally{lock(false)}
+}
+</script></html>
